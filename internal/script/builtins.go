@@ -98,6 +98,9 @@ func makeBuiltins(credName string, logger *slog.Logger, trace bool) starlark.Str
 	putBuiltin(dict, "policy_logs", policyLogsBuiltin(credName, logger))
 	registerComputerSearchBuiltins(dict, credName, logger)
 	putBuiltin(dict, "mdm_commands", mdmCommandsBuiltin(credName, logger))
+	putBuiltin(dict, "mdm_renew_profile", mdmRenewProfileBuiltin(credName, logger))
+	putBuiltin(dict, "mdm_renewal_details", mdmRenewalDetailsBuiltin(credName, logger))
+	putBuiltin(dict, "mdm_renewal_strategies", mdmRenewalStrategiesBuiltin(credName, logger))
 	putBuiltin(dict, "profiles", profilesBuiltin(credName, logger))
 	putBuiltin(dict, "profile", profileBuiltin(credName, logger))
 	putBuiltin(dict, "profile_xml", profileXMLBuiltin(credName, logger))
@@ -294,6 +297,7 @@ func makeBuiltins(credName string, logger *slog.Logger, trace bool) starlark.Str
 	putBuiltin(dict, "computer_send_mdm_command", computerSendMDMCommand(credName, logger))
 	putBuiltin(dict, "computer_reboot", computerReboot(credName, logger))
 	putBuiltin(dict, "computer_redeploy", computerRedeploy(credName, logger))
+	putBuiltin(dict, "computer_renew_mdm", computerRenewMDM(credName, logger))
 	putBuiltin(dict, "computer_shutdown", computerShutdown(credName, logger))
 	putBuiltin(dict, "computer_lock", computerLock(credName, logger))
 	putBuiltin(dict, "computer_logout", computerLogout(credName, logger))
@@ -4300,6 +4304,45 @@ func computerRedeploy(credName string, logger *slog.Logger) func(*starlark.Threa
 		}
 		return resultOK(starlark.None), nil
 	}
+}
+
+// computer_renew_mdm(ids, tenant?, surface?, auth?) → list of unprocessed UDIDs
+func computerRenewMDM(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var computerIDs *starlark.List
+		var sess sessionArgs
+		if err := starlark.UnpackArgs("computer_renew_mdm", args, kwargs, "ids", &computerIDs,
+			"tenant?", &sess.Tenant,
+			"surface?", &sess.Surface,
+			"auth?", &sess.Auth); err != nil {
+			return nil, err
+		}
+		sessionPin, restoreSession, sessErr := beginSession(thread, credName, sess)
+		if sessErr != nil {
+			return resultErr(sessErr.Error())
+		}
+		defer restoreSession()
+		ids, c, err := parseComputerIDsAndCred(computerIDs, sessionPin, "computer_renew_mdm")
+		if err != nil {
+			return nil, err
+		}
+		missed, err := buddy.ComputerRenewMDM(c, scriptOpts, ids, logger)
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		if missed == nil {
+			return resultOK(starlark.None), nil
+		}
+		return resultOK(stringSliceToStarlark(missed)), nil
+	}
+}
+
+func stringSliceToStarlark(ss []string) *starlark.List {
+	list := starlark.NewList(nil)
+	for _, s := range ss {
+		_ = list.Append(starlark.String(s))
+	}
+	return list
 }
 
 func parseComputerIDsAndCred(computerIDs *starlark.List, authPin string, fn string) ([]int, string, error) {

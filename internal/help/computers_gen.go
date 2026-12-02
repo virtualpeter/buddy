@@ -13,13 +13,15 @@ const ComputersBuiltinsSection = `COMPUTER
         sort?: string — sort= (e.g. general.lastContact:desc); omit = Jamf general.name:asc.
         section?: string or list → repeated section= on the list GET (omit = GENERAL).
         page?: int (omit = all); page_size?: int (default 200).
-      Notes: Summary dicts include lastContact, lastCheckIn, reportDate, lastEnrolledDate, platform from GENERAL.
+      Notes: Summary dicts include udid, managementId, lastContact, lastCheckIn, reportDate, lastEnrolledDate, platform from GENERAL.
+        They omit general.mdmCertificateExpiration (use computer(id), raw=True, or buddy computer get / list --json).
         reportDate is last inventory. v3 lastContactTime and Platform lastCheckInTime are not valid on this API.
         ids and raw are mutually exclusive.
   computer(id=, section?, tenant?, surface?, auth?)
       Does: Load one computer's inventory JSON (requested sections).
       → value: dict (GET /api/v4/computers-inventory/{id} JSON)
       Params: id: str; section?: string or list → ?section= (omit = Jamf GENERAL default).
+      Notes: GENERAL includes general.managementId and general.mdmCertificateExpiration (MDM certificate expiry).
   computer_detail(id=, tenant?, surface?, auth?)
       Does: Load one computer with all inventory sections.
       → value: dict (GET /api/v4/computers-inventory-detail/{id} JSON)
@@ -66,6 +68,12 @@ const ComputersBuiltinsSection = `COMPUTER
       Does: Trigger Jamf management framework redeploy on the given computers.
       → None
       Params: ids: list of int/str.
+  computer_renew_mdm(ids, tenant?, surface?, auth?)
+      Does: Queue MDM profile renewal (enrollment profile and device identity certificate).
+      → value: list of str (UDIDs Jamf did not queue; empty when all were queued). None if the confirm is declined.
+      Params: ids: list of int.
+      Notes: Resolves UDIDs with GET /api/v4/computers-inventory?filter=id=in=(…), then one
+        POST /api/v1/mdm/renew-profile. Not a /api/v2/mdm/commands command. Prompts unless -y.
   computer_shutdown(ids, tenant?, surface?, auth?)
       Does: Queue SHUT_DOWN_DEVICE on the given computers.
       → None
@@ -126,6 +134,7 @@ Subcommands:
   logs <computer-id> [--policy=<policy-id>] [--status=] [--since=] [--until=] [--json]  Flattened policy execution logs
   reboot <computer-id> [computer-id...]                       Send RESTART_DEVICE MDM command
   redeploy <computer-id> [computer-id...]                     Trigger Jamf management framework redeploy
+  renew-mdm <computer-id> [computer-id...]                    Renew the MDM profile (one POST for the set)
   shutdown <computer-id> [computer-id...]                     Send SHUT_DOWN_DEVICE MDM command
   lock <computer-id> [computer-id...] [--message=...] [--phone=...] [--pin=...]  Send DEVICE_LOCK (extra confirm)
   logout <computer-id> [computer-id...]                       Send LOG_OUT_USER MDM command
@@ -178,6 +187,7 @@ Examples:
   buddy computer history 101 --json
   buddy computer logs 101 --policy=42
   buddy computer reboot 101 102
+  buddy computer renew-mdm 101 102
   buddy computer lock 101 --message="Lost device" --pin=123456
   buddy computer erase 101 --pin=123456
 `

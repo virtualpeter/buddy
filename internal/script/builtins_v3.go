@@ -959,6 +959,93 @@ func mdmCommandsBuiltin(credName string, logger *slog.Logger) func(*starlark.Thr
 	}
 }
 
+// mdm_renew_profile(udids, tenant?, surface?, auth?) → list of unprocessed UDIDs
+func mdmRenewProfileBuiltin(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var udidsVal starlark.Value
+		var sess sessionArgs
+		if err := starlark.UnpackArgs("mdm_renew_profile", args, kwargs, "udids", &udidsVal,
+			"tenant?", &sess.Tenant,
+			"surface?", &sess.Surface,
+			"auth?", &sess.Auth); err != nil {
+			return nil, err
+		}
+		udids, err := stringListFromStarlark(udidsVal, "udids")
+		if err != nil {
+			return nil, err
+		}
+		sessionPin, restoreSession, sessErr := beginSession(thread, credName, sess)
+		if sessErr != nil {
+			return resultErr(sessErr.Error())
+		}
+		defer restoreSession()
+		missed, err := buddy.RenewMDMProfile(sessionPin, scriptOpts, udids, logger)
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		if missed == nil {
+			return resultOK(starlark.None), nil
+		}
+		return resultOK(stringSliceToStarlark(missed)), nil
+	}
+}
+
+// mdm_renewal_details(management_id, tenant?, surface?, auth?) → dict or None
+func mdmRenewalDetailsBuiltin(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var managementID starlark.String
+		var sess sessionArgs
+		if err := starlark.UnpackArgs("mdm_renewal_details", args, kwargs, "management_id", &managementID,
+			"tenant?", &sess.Tenant,
+			"surface?", &sess.Surface,
+			"auth?", &sess.Auth); err != nil {
+			return nil, err
+		}
+		sessionPin, restoreSession, sessErr := beginSession(thread, credName, sess)
+		if sessErr != nil {
+			return resultErr(sessErr.Error())
+		}
+		defer restoreSession()
+		details, err := buddy.MDMRenewalDetails(sessionPin, string(managementID))
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		val, err := GoValueToStarlark(details)
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		return resultOK(val), nil
+	}
+}
+
+// mdm_renewal_strategies(management_id, tenant?, surface?, auth?) → list
+func mdmRenewalStrategiesBuiltin(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var managementID starlark.String
+		var sess sessionArgs
+		if err := starlark.UnpackArgs("mdm_renewal_strategies", args, kwargs, "management_id", &managementID,
+			"tenant?", &sess.Tenant,
+			"surface?", &sess.Surface,
+			"auth?", &sess.Auth); err != nil {
+			return nil, err
+		}
+		sessionPin, restoreSession, sessErr := beginSession(thread, credName, sess)
+		if sessErr != nil {
+			return resultErr(sessErr.Error())
+		}
+		defer restoreSession()
+		rows, err := buddy.MDMRenewalStrategies(sessionPin, string(managementID))
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		val, err := GoValueToStarlark(rows)
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		return resultOK(val), nil
+	}
+}
+
 // profiles(filter?, tenant?, surface?, auth?)
 func profilesBuiltin(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
 	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {

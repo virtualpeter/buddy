@@ -31,7 +31,7 @@ Typed per-resource MCP tools (smart/static groups, profiles, policies, packages 
 | Categories | `categories` | `category_copy(..., upsert=True)` first in migrate order | Skip before policy migrate |
 | Computers / MDM actions | `computers` | `computers` / `computer_*` actions | Mix with Platform `device*` |
 | Policy execution logs | `computers` / `policies` | `computer_history` / `computer_policy_logs` / `policy_logs(id, computer_id=… or computer_ids=… or limit=…)` | `jamf_get` computerhistory; `/api/v1/policies` logs; unconstrained fleet scan; treating `last_contact` as logs-since |
-| MDM history | `mdm` | `mdm_commands` | Use history APIs to *issue* actions |
+| MDM history | `mdm` | `mdm_commands` / `mdm_renew_profile` / `mdm_renewal_details` / `mdm_renewal_strategies` | Reboot, lock, and erase stay on `computer_*` or Platform `device_*`. Renew takes Apple UDIDs; status reads take a management UUID |
 | API roles / clients | `api-roles` / `api-clients` | `role*` / `client*` | Store secrets only in config.yaml |
 | Blueprints | `blueprints` | `blueprint*` | Instance-only session |
 | Platform devices / groups | `devices` / `device-groups` | `device*` / `device_group*` | Pro smart/static groups |

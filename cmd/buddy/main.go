@@ -2350,7 +2350,7 @@ func runComputerLogs(credName string, args []string, log *slog.Logger) error {
 
 func runComputer(credName string, opts buddy.Opts, args []string, log *slog.Logger) error {
 	if err := resolveArg0("computer", args, []string{
-		clispec.SubList, clispec.SubGet, "detail", "history", "logs", "eas", clispec.SubSet, "reboot", "redeploy", "shutdown", "lock", "logout", "erase",
+		clispec.SubList, clispec.SubGet, "detail", "history", "logs", "eas", clispec.SubSet, "reboot", "redeploy", "renew-mdm", "shutdown", "lock", "logout", "erase",
 		"device-info", "device-location", "security-info", "installed-apps", "managed-apps", "certificates", clispec.SubHelp,
 	}); err != nil {
 		return err
@@ -2423,6 +2423,11 @@ func runComputer(credName string, opts buddy.Opts, args []string, log *slog.Logg
 	case "redeploy":
 		return runComputerIDs(args, func(ids []int) error {
 			return buddy.ComputerRedeploy(credName, opts, ids, log)
+		})
+	case "renew-mdm":
+		return runComputerIDs(args, func(ids []int) error {
+			_, err := buddy.ComputerRenewMDM(credName, opts, ids, log)
+			return err
 		})
 	case "shutdown":
 		return runComputerIDs(args, func(ids []int) error {
@@ -2561,7 +2566,7 @@ func runComputer(credName string, opts buddy.Opts, args []string, log *slog.Logg
 		return buddy.ComputerSetExtensionAttribute(credName, opts, spec, log)
 	default:
 		return errUnknownSubcommand("computer", subcommand, []string{
-			clispec.SubList, clispec.SubGet, "detail", "history", "logs", "eas", clispec.SubSet, "reboot", "redeploy", "shutdown", "lock", "logout", "erase",
+			clispec.SubList, clispec.SubGet, "detail", "history", "logs", "eas", clispec.SubSet, "reboot", "redeploy", "renew-mdm", "shutdown", "lock", "logout", "erase",
 			"device-info", "device-location", "security-info", "installed-apps", "managed-apps", "certificates",
 		})
 	}
@@ -3619,8 +3624,8 @@ func printSetupSecrets(res *buddy.SetupSecretsResult) {
 	}
 }
 
-func runMdm(credName string, _ buddy.Opts, args []string, log *slog.Logger) error {
-	if err := resolveArg0("mdm", args, []string{clispec.SubList, clispec.SubHelp}); err != nil {
+func runMdm(credName string, opts buddy.Opts, args []string, log *slog.Logger) error {
+	if err := resolveArg0("mdm", args, []string{clispec.SubList, "renew", "renewal-details", "renewal-strategies", clispec.SubHelp}); err != nil {
 		return err
 	}
 	if len(args) == 0 || args[0] == clispec.SubHelp {
@@ -3658,7 +3663,28 @@ func runMdm(credName string, _ buddy.Opts, args []string, log *slog.Logger) erro
 			return nil
 		}
 		return buddy.MdmCommandFindPrint(credName, filter, sort, pageOpts, limit, *asJSON, log)
+	case "renew":
+		if len(args) < 1 {
+			return missingArg("udid", clispec.UsageHelp(clispec.CmdMdm))
+		}
+		for _, a := range args {
+			if strings.HasPrefix(a, "-") {
+				return fmt.Errorf("unknown flag %s", a)
+			}
+		}
+		_, err := buddy.RenewMDMProfile(credName, opts, args, log)
+		return err
+	case "renewal-details":
+		if len(args) != 1 {
+			return missingArg("management-id", clispec.UsageHelp(clispec.CmdMdm))
+		}
+		return buddy.MDMRenewalDetailsPrint(credName, args[0])
+	case "renewal-strategies":
+		if len(args) != 1 {
+			return missingArg("management-id", clispec.UsageHelp(clispec.CmdMdm))
+		}
+		return buddy.MDMRenewalStrategiesPrint(credName, args[0])
 	default:
-		return errUnknownSubcommand("mdm", subcommand, []string{clispec.SubList})
+		return errUnknownSubcommand("mdm", subcommand, []string{clispec.SubList, "renew", "renewal-details", "renewal-strategies"})
 	}
 }

@@ -1,0 +1,73 @@
+#!/usr/bin/env buddy
+# List computers whose MDM certificate expires on or before a date,
+# and read each renewal record by managementId.
+#
+#   buddy examples/mdm-renew.buddy -- 2026-06-01
+#   buddy examples/mdm-renew.buddy -- 2026-06-01 renew
+#
+# The first form only prints. renew queues one MDM profile renewal
+# for the UDIDs in that list, after confirm().
+# Renewal details are one GET per computer. There is no renewal list API.
+# OldCA is mdmProfileNeedsRenewalDueToCaRenewed (the built-in CA was renewed).
+# Soon is mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring (the device
+# identity certificate is nearing expiry). Jamf omits a flag when it is unset;
+# the column then prints "-". Expiry itself is general.mdmCertificateExpiration
+# on buddy computer get, not a column here.
+# Mobile devices are not included: their list has no date filter.
+# A for loop has to live inside main().
+# -y accepts the confirmation.
+
+def usage():
+    print("usage: buddy examples/mdm-renew.buddy -- <YYYY-MM-DD> [renew]")
+
+def flag(details, key):
+    if details == None:
+        return "-"
+    value = details.get(key)
+    if value == None:
+        return "-"
+    return value
+
+def col(value, width):
+    s = str(value)
+    if len(s) >= width:
+        return s
+    return s + (" " * (width - len(s)))
+
+def line(id, management_id, udid, ca, cert, name):
+    print("%s  %s  %s  %s  %s  %s" % (col(id, 8), col(management_id, 36), col(udid, 36), col(ca, 5), col(cert, 5), name))
+
+def show(mac, details):
+    ca = "-"
+    cert = "-"
+    if mac["managementId"] != "":
+        ca = flag(details, "mdmProfileNeedsRenewalDueToCaRenewed")
+        cert = flag(details, "mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring")
+    line(mac["id"], mac["managementId"], mac["udid"], ca, cert, mac["name"])
+
+def main():
+    if len(args) < 1 or len(args) > 2:
+        usage()
+        return None
+    day = str(args[0])
+    renew = False
+    if len(args) == 2:
+        if str(args[1]) != "renew":
+            usage()
+            return None
+        renew = True
+    macs = computers(filter="general.mdmCertificateExpiration=le=%sT00:00:00Z" % day)
+    line("ID", "Management ID", "UDID", "OldCA", "Soon", "Name")
+    udids = []
+    for mac in macs:
+        details = None
+        if mac["managementId"] != "":
+            details = mdm_renewal_details(management_id=mac["managementId"])
+        show(mac, details)
+        if mac["udid"] != "":
+            udids.append(mac["udid"])
+    if not renew or len(udids) == 0:
+        return macs
+    if not confirm("Renew MDM profile for %d computer(s)?" % len(udids)):
+        return macs
+    return mdm_renew_profile(udids)

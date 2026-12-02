@@ -59,7 +59,7 @@ func parseMobileDeviceIDArgs(args []string) ([]int, []string, error) {
 }
 
 func runMobileDevice(credName string, opts buddy.Opts, args []string, log *slog.Logger) error {
-	if err := resolveArg0("mobile-device", args, []string{clispec.SubList, clispec.SubGet, "update-inventory", "restart", "lock", "erase", clispec.SubHelp}); err != nil {
+	if err := resolveArg0("mobile-device", args, []string{clispec.SubList, clispec.SubGet, "update-inventory", "restart", "renew-mdm", "lock", "erase", clispec.SubHelp}); err != nil {
 		return err
 	}
 	if len(args) == 0 || args[0] == clispec.SubHelp {
@@ -100,6 +100,13 @@ func runMobileDevice(credName string, opts buddy.Opts, args []string, log *slog.
 			return err
 		}
 		return buddy.MobileDeviceRestart(credName, opts, ids, log)
+	case "renew-mdm":
+		ids, _, err := parseMobileDeviceIDArgs(args)
+		if err != nil {
+			return err
+		}
+		_, err = buddy.MobileDeviceRenewMDM(credName, opts, ids, log)
+		return err
 	case "lock":
 		message, rest, err := extractStringFlag(args, "message")
 		if err != nil {
@@ -147,7 +154,7 @@ func runMobileDevice(credName string, opts buddy.Opts, args []string, log *slog.
 		return buddy.MobileDeviceErase(credName, opts, ids, pin, obliteration, preserveDataPlan, disallowProximity, log)
 	default:
 		return errUnknownSubcommand("mobile-device", subcommand, []string{
-			clispec.SubList, clispec.SubGet, "update-inventory", "restart", "lock", "erase",
+			clispec.SubList, clispec.SubGet, "update-inventory", "restart", "renew-mdm", "lock", "erase",
 		})
 	}
 }

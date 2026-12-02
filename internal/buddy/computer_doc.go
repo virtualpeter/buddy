@@ -38,6 +38,7 @@ var ComputersTopic = docspec.Topic{
 		{Action: "EA values", BuddyScript: "`computer_extension_attributes` / `computer_set_extension_attribute`", CLI: "`buddy computer eas` / `set ea`", Notes: "`section=EXTENSION_ATTRIBUTES`; TEXT/POPUP writable via PATCH"},
 		{Action: "Policy logs", BuddyScript: "`computer_history` / `computer_policy_logs` / `policy_logs`", CLI: "`buddy computer history` / `logs`", Notes: "Classic computerhistory per Mac; policy_logs needs a bounded computer list. A row has no id and no body; policy_id is the policy; --json is the full Classic record"},
 		{Action: "MDM actions", BuddyScript: "`computer_reboot` / `computer_lock` / …", CLI: "`buddy computer reboot|lock|…`", Notes: "Named builtins and matching CLI verbs"},
+		{Action: "Renew MDM profile", BuddyScript: "`computer_renew_mdm(ids)`", CLI: "`buddy computer renew-mdm`", Notes: "One inventory list for UDIDs, then one POST /api/v1/mdm/renew-profile"},
 	},
 	Notes: []string{
 		"Classic **computer history** is policy/event execution logs (`GET /JSSResource/computerhistory`), not MDM command history and not package/script audit `history`. MDM **command history** is [mdm](/docs/docs/mdm). Platform inventory is [devices](/docs/docs/devices).",
@@ -49,8 +50,8 @@ var ComputersTopic = docspec.Topic{
 		"Policy execution logs are Classic `computer_history` / `computer_policy_logs` (or `policy_logs(id, computer_id=… | computer_ids=… | limit=…)`). Jamf has no policy-centric logs collection. A policy log row has no id and no body; `policy_id` is the policy; `--json` is the full Classic record (status, user, completed time). Do not invent `jamf_get` or `GET /api/v1/policies` logs — that path is a list index only.",
 		"Computer inventory is **v4** (`/api/v4/computers-inventory`). Do not use v3 `lastContactTime` or Platform `lastCheckInTime` / `lastInventoryUpdateTime` (see [api-endpoints](/docs/docs/api-endpoints)).",
 		"Date filters: `general.lastContact` (last MDM/binary/DDM contact), `general.lastCheckIn`, `general.reportDate` (last inventory). Unquoted ISO-8601 UTC.",
-		"`computers()` summary dicts include `lastContact`, `lastCheckIn`, `reportDate`, `lastEnrolledDate`, `platform` from GENERAL. `raw=True` is Jamf `results[]` passthrough (xor with `ids=True`). List `section=` adds HARDWARE/OS without N+1 gets.",
-		"`computer(id)` returns full inventory JSON for requested sections (Jamf default GENERAL). Use `computer_detail(id)` for all sections. Known sections include GENERAL, HARDWARE, OPERATING_SYSTEM, USER_AND_LOCATION, PURCHASING, EXTENSION_ATTRIBUTES.",
+		"`computers()` summary dicts include `udid`, `managementId`, `lastContact`, `lastCheckIn`, `reportDate`, `lastEnrolledDate`, `platform` from GENERAL. They omit `general.mdmCertificateExpiration`. `raw=True` is Jamf `results[]` passthrough (xor with `ids=True`). List `section=` adds HARDWARE/OS without N+1 gets.",
+		"`computer(id)` returns full inventory JSON for requested sections (Jamf default GENERAL), including `general.managementId` and `general.mdmCertificateExpiration`. Use `computer_detail(id)` for all sections. Known sections include GENERAL, HARDWARE, OPERATING_SYSTEM, USER_AND_LOCATION, PURCHASING, EXTENSION_ATTRIBUTES.",
 		"Prefer named `computer_*` builtins over raw MDM POSTs.",
 		"EA inventory values: `computer_extension_attributes(id)` / `computer_set_extension_attribute` (TEXT/POPUP only). Definitions are [extension attributes](/docs/docs/extension-attributes).",
 	},
@@ -145,13 +146,15 @@ var ComputersTopic = docspec.Topic{
         sort?: string — sort= (e.g. general.lastContact:desc); omit = Jamf general.name:asc.
         section?: string or list → repeated section= on the list GET (omit = GENERAL).
         page?: int (omit = all); page_size?: int (default 200).
-      Notes: Summary dicts include lastContact, lastCheckIn, reportDate, lastEnrolledDate, platform from GENERAL.
+      Notes: Summary dicts include udid, managementId, lastContact, lastCheckIn, reportDate, lastEnrolledDate, platform from GENERAL.
+        They omit general.mdmCertificateExpiration (use computer(id), raw=True, or buddy computer get / list --json).
         reportDate is last inventory. v3 lastContactTime and Platform lastCheckInTime are not valid on this API.
         ids and raw are mutually exclusive.
   computer(id=, section?, tenant?, surface?, auth?)
       Does: Load one computer's inventory JSON (requested sections).
       → value: dict (GET /api/v4/computers-inventory/{id} JSON)
       Params: id: str; section?: string or list → ?section= (omit = Jamf GENERAL default).
+      Notes: GENERAL includes general.managementId and general.mdmCertificateExpiration (MDM certificate expiry).
   computer_detail(id=, tenant?, surface?, auth?)
       Does: Load one computer with all inventory sections.
       → value: dict (GET /api/v4/computers-inventory-detail/{id} JSON)
@@ -198,6 +201,12 @@ var ComputersTopic = docspec.Topic{
       Does: Trigger Jamf management framework redeploy on the given computers.
       → None
       Params: ids: list of int/str.
+  computer_renew_mdm(ids, tenant?, surface?, auth?)
+      Does: Queue MDM profile renewal (enrollment profile and device identity certificate).
+      → value: list of str (UDIDs Jamf did not queue; empty when all were queued). None if the confirm is declined.
+      Params: ids: list of int.
+      Notes: Resolves UDIDs with GET /api/v4/computers-inventory?filter=id=in=(…), then one
+        POST /api/v1/mdm/renew-profile. Not a /api/v2/mdm/commands command. Prompts unless -y.
   computer_shutdown(ids, tenant?, surface?, auth?)
       Does: Queue SHUT_DOWN_DEVICE on the given computers.
       → None
@@ -256,6 +265,7 @@ Subcommands:
   logs <computer-id> [--policy=<policy-id>] [--status=] [--since=] [--until=] [--json]  Flattened policy execution logs
   reboot <computer-id> [computer-id...]                       Send RESTART_DEVICE MDM command
   redeploy <computer-id> [computer-id...]                     Trigger Jamf management framework redeploy
+  renew-mdm <computer-id> [computer-id...]                    Renew the MDM profile (one POST for the set)
   shutdown <computer-id> [computer-id...]                     Send SHUT_DOWN_DEVICE MDM command
   lock <computer-id> [computer-id...] [--message=...] [--phone=...] [--pin=...]  Send DEVICE_LOCK (extra confirm)
   logout <computer-id> [computer-id...]                       Send LOG_OUT_USER MDM command
@@ -308,6 +318,7 @@ Examples:
   buddy computer history 101 --json
   buddy computer logs 101 --policy=42
   buddy computer reboot 101 102
+  buddy computer renew-mdm 101 102
   buddy computer lock 101 --message="Lost device" --pin=123456
   buddy computer erase 101 --pin=123456
 `,

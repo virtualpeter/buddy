@@ -20,6 +20,7 @@ func registerMobileBuiltins(dict starlark.StringDict, credName string, logger *s
 	putBuiltin(dict, "mobile_device_send_mdm_command", mobileDeviceSendMDMCommandBuiltin(credName, logger))
 	putBuiltin(dict, "mobile_device_update_inventory", mobileDeviceUpdateInventoryBuiltin(credName, logger))
 	putBuiltin(dict, "mobile_device_restart", mobileDeviceRestartBuiltin(credName, logger))
+	putBuiltin(dict, "mobile_device_renew_mdm", mobileDeviceRenewMDMBuiltin(credName, logger))
 	putBuiltin(dict, "mobile_device_lock", mobileDeviceLockBuiltin(credName, logger))
 	putBuiltin(dict, "mobile_device_erase", mobileDeviceEraseBuiltin(credName, logger))
 
@@ -299,6 +300,37 @@ func mobileDeviceRestartBuiltin(credName string, logger *slog.Logger) func(*star
 	return mobileMDMActionBuiltin("mobile_device_restart", credName, func(c string, ids []int) error {
 		return buddy.MobileDeviceRestart(c, scriptOpts, ids, logger)
 	})
+}
+
+// mobile_device_renew_mdm(ids, tenant?, surface?, auth?) → list of unprocessed UDIDs
+func mobileDeviceRenewMDMBuiltin(credName string, logger *slog.Logger) func(*starlark.Thread, *starlark.Builtin, starlark.Tuple, []starlark.Tuple) (starlark.Value, error) {
+	return func(thread *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+		var deviceIDs *starlark.List
+		var sess sessionArgs
+		if err := starlark.UnpackArgs("mobile_device_renew_mdm", args, kwargs, "ids", &deviceIDs,
+			"tenant?", &sess.Tenant,
+			"surface?", &sess.Surface,
+			"auth?", &sess.Auth); err != nil {
+			return nil, err
+		}
+		sessionPin, restoreSession, sessErr := beginSession(thread, credName, sess)
+		if sessErr != nil {
+			return resultErr(sessErr.Error())
+		}
+		defer restoreSession()
+		ids, err := parseMobileDeviceIDInts(deviceIDs, "mobile_device_renew_mdm")
+		if err != nil {
+			return nil, err
+		}
+		missed, err := buddy.MobileDeviceRenewMDM(sessionPin, scriptOpts, ids, logger)
+		if err != nil {
+			return resultErr(err.Error())
+		}
+		if missed == nil {
+			return resultOK(starlark.None), nil
+		}
+		return resultOK(stringSliceToStarlark(missed)), nil
+	}
 }
 
 // mobile_device_lock(ids, message?, phone?, pin?, tenant?, surface?, auth?) → None

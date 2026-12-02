@@ -498,6 +498,7 @@ Base paths: `/api/v4/computers-inventory`, `/api/v2/mdm/commands`, `/api/v1/jamf
 | `PATCH` | `/api/v4/computers-inventory-detail/{id}` | `ComputerSetExtensionAttribute`, `computer_set_extension_attribute` | Set TEXT/POPUP EA values (`extensionAttributes: [{definitionId, values}]`) |
 | `POST` | `/api/v2/mdm/commands` | `ComputerReboot`, `ComputerShutdown`, `ComputerLock`, `ComputerLogOut`, `ComputerErase`, `ComputerDeviceInfo`, `ComputerDeviceLocation`, `ComputerSecurityInfo`, `ComputerInstalledApps`, `ComputerManagedApps`, `ComputerCertificates` | Send MDM command (requires managementId from inventory) |
 | `POST` | `/api/v1/jamf-management-framework/redeploy/{id}` | `ComputerRedeploy` | Trigger Jamf Management Framework redeploy on a computer |
+| `POST` | `/api/v1/mdm/renew-profile` | `ComputerRenewMDM`, `computer_renew_mdm` | Queue MDM profile renewal. UDIDs come from one inventory list (`id=in=`), then one POST |
 
 ### Notes
 
@@ -506,6 +507,7 @@ Base paths: `/api/v4/computers-inventory`, `/api/v2/mdm/commands`, `/api/v1/jamf
 - **Device control commands** (destructive; require confirmation unless `-y`): `RESTART_DEVICE`, `SHUT_DOWN_DEVICE`, `LOG_OUT_USER`. **DEVICE_LOCK** and **ERASE_DEVICE** require extra confirmation (LOCK: "Proceed?"; ERASE: type "erase" to confirm).
 - **Information/query commands** (non-destructive; queued; results reported asynchronously by device): `DEVICE_INFORMATION`, `DEVICE_LOCATION`, `SECURITY_INFO`, `INSTALLED_APPLICATION_LIST`, `MANAGED_APPLICATION_LIST`, `CERTIFICATE_LIST`.
 - `ComputerRedeploy` is a simple POST with no body; no v3 endpoint exists, so Buddy uses v1.
+- `computer_renew_mdm` is not an `/api/v2/mdm/commands` command. It resolves UDIDs with `GET /api/v4/computers-inventory?section=GENERAL&filter=id=in=(…)` (chunked when the filter would be too long), then one `POST /api/v1/mdm/renew-profile` with `{"udids":[…]}`. **202** `udidsNotProcessed.udids` lists UDIDs Jamf did not queue. Privilege: **Send Command to Renew MDM Profile**.
 - RSQL filter examples: `general.name=="*Example*"`, `hardware.serialNumber=="C02EXAMPLE0001"`, `udid=="00000000-0000-4000-8000-000000000001"`, `general.lastContact=ge=2026-01-01T00:00:00Z`, `general.lastCheckIn=ge=2026-01-01T00:00:00Z`, `general.reportDate=ge=2026-01-01T00:00:00Z`. Sort examples: `general.lastContact:desc`, `general.lastCheckIn:desc`, `general.reportDate:desc` (omit = Jamf `general.name:asc`).
 - List `section=` is the same enum as get (`GENERAL`, `HARDWARE`, `OPERATING_SYSTEM`, …). Omit = GENERAL only. `computers(raw=True)` / `buddy computer list --json` returns Jamf `results[]` unchanged so extra sections are usable without N+1 `computer()` calls.
 - Date field names are **v4**: `general.lastContact` (last MDM/binary/DDM contact), `general.lastCheckIn`, and `general.reportDate` (last inventory). Do not use v3 `lastContactTime` or Platform `lastCheckInTime` / `lastInventoryUpdateTime` on this API.
@@ -578,6 +580,20 @@ Base path: `/api/v2/mdm/commands`
 - `commandState` values: `PENDING`, `ACKNOWLEDGED`, `NOT_NOW`, `ERROR`.
 - `clientType` values: `COMPUTER`, `MOBILE_DEVICE`, `TV`, `VISION_PRO`, `WATCH`, `COMPUTER_USER`, `MOBILE_DEVICE_USER`.
 
+### MDM profile renewal
+
+Separate from `/api/v2/mdm/commands`. Privilege: **Send Command to Renew MDM Profile**.
+
+| Method | Endpoint | Used by | Purpose |
+|--------|----------|---------|---------|
+| `POST` | `/api/v1/mdm/renew-profile` | `RenewMDMProfile`, `ComputerRenewMDM`, `MobileDeviceRenewMDM` | Queue renewal for a list of Apple UDIDs. **202** body is `udidsNotProcessed` |
+| `GET` | `/api/v1/mdm-renewal/device-common-details/{clientManagementId}` | `MDMRenewalDetails`, `mdm_renewal_details` | Renewal state for one management UUID. **404** is no record |
+| `GET` | `/api/v1/mdm-renewal/renewal-strategies/{clientManagementId}` | `MDMRenewalStrategies`, `mdm_renewal_strategies` | Renewal errors and retry strategies. **404** is no errors |
+
+- Renew takes Apple UDIDs, not Jamf ids and not management UUIDs. The status reads take one management UUID (`general.managementId` on a computer, `managementId` on a mobile device). Jamf publishes no collection of renewal records.
+- `device-common-details` flags are `mdmProfileNeedsRenewalDueToCaRenewed` (built-in CA was renewed) and `mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring` (device identity certificate nearing expiry). A flag is omitted when unset. Also present when set: `renewMdmProfileStartDate`, `mdmCheckinUrl`, `mdmServerUrl`.
+- MDM certificate expiry is inventory `general.mdmCertificateExpiration` (`buddy computer get`, or `buddy computer list --json`). It is an RSQL field on `GET /api/v4/computers-inventory`. The `computers()` summary and the list table omit it. `examples/mdm-renew.buddy` lists computers by that date; its OldCA and Soon columns are the two flags above.
+
 ### RSQL Filterable Fields
 
 `uuid`, `clientManagementId`, `command`, `status`, `clientType`, `dateSent`, `validAfter`, `dateCompleted`, `profileId`, `profileIdentifier`, `active`
@@ -594,11 +610,13 @@ Base path: `/api/v2/mobile-devices`
 | `GET` | `/api/v2/mobile-devices/{id}` | `MobileDeviceGet`, `mobile_device`, `mobileDeviceGetManagementID` | Fetch one device (summary record incl. `managementId`) |
 | `GET` | `/api/v2/mobile-devices/{id}/detail` | `MobileDeviceGet --detail`, `mobile_device(detail=True)` | Full inventory detail |
 | `POST` | `/api/v2/mdm/commands` | `MobileDeviceUpdateInventory`, `MobileDeviceRestart`, `MobileDeviceLock`, `MobileDeviceErase`, `mobile_device_send_mdm_command` | Send MDM command with `clientType: "MOBILE_DEVICE"` |
+| `POST` | `/api/v1/mdm/renew-profile` | `MobileDeviceRenewMDM`, `mobile_device_renew_mdm` | Queue MDM profile renewal. One GET per id for the UDID, then one POST |
 
 ### Notes
 
 - The list endpoint has no RSQL `filter`; buddy's `--filter` / `filter=` is a client-side substring over id/name/serial/udid/username/model/type.
 - MDM actions resolve each device's `managementId` from `GET /api/v2/mobile-devices/{id}`, then POST `/api/v2/mdm/commands` — same send path as computers, different `clientType`.
+- `mobile_device_renew_mdm` reads `udid` from that same GET, one device at a time (the list has no RSQL `id=in=`), then one `POST /api/v1/mdm/renew-profile`. It is not a v2 MDM command.
 - Command types used: `DEVICE_INFORMATION` (update-inventory), `RESTART_DEVICE`, `DEVICE_LOCK` (optional `message`/`phoneNumber`/`pin`), `ERASE_DEVICE` (optional `pin`, `obliterationBehavior`, `preserveDataPlan`, `disallowProximitySetup`).
 
 ---
@@ -1004,6 +1022,19 @@ buddy computer certificates <id> [id...]
 
 buddy computer redeploy <id> [id...]
   └─ POST /api/v1/jamf-management-framework/redeploy/{id}  (per ID)
+
+buddy computer renew-mdm <id> [id...]
+  └─ GET /api/v4/computers-inventory?section=GENERAL&filter=id=in=(…)
+  └─ POST /api/v1/mdm/renew-profile          (one body for the set)
+
+buddy mdm renew <udid> [udid...]
+  └─ POST /api/v1/mdm/renew-profile
+
+buddy mdm renewal-details <management-id>
+  └─ GET /api/v1/mdm-renewal/device-common-details/{clientManagementId}
+
+buddy mdm renewal-strategies <management-id>
+  └─ GET /api/v1/mdm-renewal/renewal-strategies/{clientManagementId}
 
 buddy mdm list --filter=<term|rsql> [--sort=<expr>]
   └─ GET /api/v2/mdm/commands          (paginated; bare → status=="term"; filter required)

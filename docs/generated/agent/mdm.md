@@ -7,24 +7,36 @@ audience: agent
 keywords:
   - mdm
   - mdm_commands
+  - mdm_renew_profile
+  - mdm_renewal_details
+  - mdm_renewal_strategies
   - command
   - commands
   - history
+  - renew
 ---
 
 # MDM command history
 
-Query Jamf Pro MDM **command history** with RSQL filters. Device **actions** (reboot, lock, erase) live on [computers](/docs/docs/computers) (Pro) or [devices](/docs/docs/devices) (Platform).
+Query Jamf Pro MDM **command history** with RSQL filters, and renew an MDM enrollment profile. Other device **actions** (reboot, lock, erase) live on [computers](/docs/docs/computers) (Pro) or [devices](/docs/docs/devices) (Platform).
 
 ## Agent rules
 
-- Do not treat this as the way to **issue** MDM actions — use `computer_*` / Platform device action builtins.
+- Issue reboot, lock, and erase with `computer_*` or Platform device action builtins. MDM profile renewal is `mdm_renew_profile(udids)` (or `computer_renew_mdm` / `mobile_device_renew_mdm`, which resolve ids to UDIDs and call it once).
+- `mdm_renewal_details(management_id)` and `mdm_renewal_strategies(management_id)` take the management UUID from inventory (`computers()` `managementId`, or `general.managementId` on `computer(id)`). Not a Jamf id and not an Apple UDID. There is no renewal list endpoint.
+- Certificate expiry is inventory `general.mdmCertificateExpiration` (`buddy computer get` or `computers(raw=True)` / `buddy computer list --json`). It is not on the `computers()` summary dict. `mdm_renewal_details` flags are `mdmProfileNeedsRenewalDueToCaRenewed` and `mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring`; Jamf omits a flag when unset.
 - Do not invent date filters without RSQL range operators (see api-endpoints MDM + RSQL notes).
 
 ## Facts
 
 - List / find: `mdm_commands(filter=…)` · `buddy mdm list --filter=…` — Bare term → `status=="term"`, or full RSQL
-- Device **actions** (reboot, lock, erase) live on [computers](/docs/docs/computers) or Platform [devices](/docs/docs/devices).
+- Renew MDM profile: `mdm_renew_profile(udids)` · `buddy mdm renew <udid>…` — One POST /api/v1/mdm/renew-profile; returns UDIDs Jamf did not queue
+- Renewal status: `mdm_renewal_details` / `mdm_renewal_strategies` · `buddy mdm renewal-details|renewal-strategies` — Keyed by management UUID. 404 details → None; 404 strategies → []
+- Device **actions** other than MDM profile renewal (reboot, lock, erase) live on [computers](/docs/docs/computers) or Platform [devices](/docs/docs/devices).
+- Renewal strategies are Jamf's record of how to retry a profile renewal after a device rejected one. A strategy is not the renew command.
+- There is no list of renewal records. `management_id` is `computers()` `managementId`, or `general.managementId` from `buddy computer get`. On a mobile device it is `managementId`.
+- MDM certificate expiry is `general.mdmCertificateExpiration` on `buddy computer get` or `buddy computer list --json`. The list table and the `computers()` summary omit it. It is an inventory RSQL field (`=le=` with an unquoted UTC time).
+- `mdm_renewal_details` flags: `mdmProfileNeedsRenewalDueToCaRenewed` (the built-in CA was renewed) and `mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring` (the device identity certificate is nearing expiry). Jamf omits a flag when it is unset. `examples/mdm-renew.buddy` prints those as OldCA and Soon.
 
 ## Builtins
 
@@ -49,6 +61,81 @@ Returns: list of dicts
     "filter"
   ],
   "title": "mdm_commands",
+  "type": "object"
+}
+```
+
+### mdm_renew_profile
+
+Queue MDM profile renewal for Apple UDIDs
+
+Returns: list of str (UDIDs not queued)
+
+#### Parameters (JSON Schema)
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "udids": {
+      "description": "Apple UDIDs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "udids"
+  ],
+  "title": "mdm_renew_profile",
+  "type": "object"
+}
+```
+
+### mdm_renewal_details
+
+Read MDM renewal state for one management UUID
+
+Returns: dict or None
+
+#### Parameters (JSON Schema)
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "management_id": {
+      "description": "client management UUID",
+      "type": "string"
+    }
+  },
+  "required": [
+    "management_id"
+  ],
+  "title": "mdm_renewal_details",
+  "type": "object"
+}
+```
+
+### mdm_renewal_strategies
+
+Read MDM renewal errors and strategies
+
+Returns: list of dicts
+
+#### Parameters (JSON Schema)
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "management_id": {
+      "description": "client management UUID",
+      "type": "string"
+    }
+  },
+  "required": [
+    "management_id"
+  ],
+  "title": "mdm_renewal_strategies",
   "type": "object"
 }
 ```

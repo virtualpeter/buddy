@@ -30,6 +30,7 @@ Jamf Pro mobile-device inventory (iOS/iPadOS/tvOS) via `GET /api/v2/mobile-devic
 
 - List / load: `mobile_devices(...)` / `mobile_device(id=… | serial=… | name=… | udid=…)` · `buddy mobile-device list` / `get` — filter is client-side
 - MDM actions: `mobile_device_update_inventory` / `_restart` / `_lock` / `_erase` · `buddy mobile-device update-inventory|restart|lock|erase` — Sends v2 MDM commands
+- Renew MDM profile: `mobile_device_renew_mdm(ids)` · `buddy mobile-device renew-mdm` — Resolves each UDID, then one POST /api/v1/mdm/renew-profile
 - Raw MDM command: `mobile_device_send_mdm_command(ids, command_type, command_data?)` · — — Any commandType
 - Pro instance API (`/api/v2/mobile-devices`) — different IDs and gateway from Platform [devices](/docs/docs/devices).
 - `filter` on list is a client-side substring over id/name/serial/udid/username/model/type (the endpoint has no server-side filter).

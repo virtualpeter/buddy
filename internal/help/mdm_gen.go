@@ -10,17 +10,37 @@ const MdmBuiltinsSection = `MDM
       → value: list of MDM command dicts
       Params: filter: str required — bare term → status=="term" (exact), or full RSQL;
         sort?: str; page?: int (omit = all); page_size?: int; limit?: int (0 = no cap).
+  mdm_renew_profile(udids, tenant?, surface?, auth?)
+      Does: Queue MDM profile renewal, including the device identity certificate, for Apple UDIDs.
+      → value: list of str (UDIDs Jamf did not queue; empty when all were queued). None if the confirm is declined.
+      Params: udids: list of str. One POST for the whole list. Prompts unless -y.
+      Notes: Not POST /api/v2/mdm/commands. 202 means the action was queued with APNs.
+  mdm_renewal_details(management_id, tenant?, surface?, auth?)
+      Does: Read whether a device's MDM profile needs renewal, and the check-in and server URLs.
+      → value: dict, or None when Jamf has no record (404).
+      Params: management_id: str. computers()["managementId"], or general.managementId from computer get.
+        Not a Jamf id and not an Apple UDID. There is no list of these records.
+      Notes: mdmProfileNeedsRenewalDueToCaRenewed — the built-in CA was renewed.
+        mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring — the device identity certificate is nearing expiry.
+        Jamf omits a flag when it is unset. Also returns renewMdmProfileStartDate, mdmCheckinUrl, mdmServerUrl when set.
+  mdm_renewal_strategies(management_id, tenant?, surface?, auth?)
+      Does: Read renewal errors and the retry strategy Jamf stored for each.
+      → value: list of {error, strategies}. Empty list when there are no errors (404).
+      Params: management_id: str (client management UUID).
 
 `
 
 // MdmCLIHelp is the text for buddy help / CLI.
-const MdmCLIHelp = `buddy mdm - Query MDM commands from Jamf Pro
+const MdmCLIHelp = `buddy mdm - Query MDM command history and renew MDM profiles
 
 Usage:
   buddy [global-flags] mdm <subcommand> [args...]
 
 Subcommands:
-  list   List MDM commands matching an RSQL filter
+  list                              List MDM commands matching an RSQL filter
+  renew <udid> [udid...]            Renew the MDM profile (one POST for the set)
+  renewal-details <management-id>   Renewal flags for one management UUID
+  renewal-strategies <management-id>  Renewal errors and strategies for one management UUID
 
 Flags for 'list':
   --filter=<term|rsql>  Bare term → status=="term" (exact); or full RSQL (required)
@@ -37,6 +57,17 @@ RSQL filterable fields:
   Date fields require gt/lt/ge/le operators (not ==).
   Bare --filter=Pending is sugar for status=="Pending"; use RSQL for other fields.
 
+Notes:
+  renewal-details and renewal-strategies take the management UUID from inventory
+  (buddy computer get → general.managementId, or computers()["managementId"]).
+  There is no list of renewal records.
+  The two flags are mdmProfileNeedsRenewalDueToCaRenewed and
+  mdmProfileNeedsRenewalDueToDeviceIdentityCertExpiring. Jamf omits a flag when unset.
+  Certificate expiry is general.mdmCertificateExpiration on buddy computer get
+  (and list --json). The computer list table does not show it.
+  examples/mdm-renew.buddy lists computers by that expiry date. Its OldCA column is
+  the CA flag and its Soon column is the certificate flag.
+
 Examples:
   buddy mdm list --filter=Pending
   buddy mdm list --filter="status==Pending"
@@ -45,4 +76,7 @@ Examples:
   buddy mdm list --filter="dateCompleted=ge=2024-01-01T00:00:00Z;status==Acknowledged"
   buddy mdm list --filter=Pending --count
   buddy mdm list --filter=Pending --limit=50
+  buddy mdm renew 00000000-0000-4000-8000-000000000001
+  buddy mdm renewal-details 00000000-0000-4000-8000-000000000002
+  buddy mdm renewal-strategies 00000000-0000-4000-8000-000000000002
 `

@@ -27,6 +27,12 @@ const MobileDevicesBuiltinsSection = `MOBILE DEVICE (Jamf Pro /api/v2/mobile-dev
       Does: Send RESTART_DEVICE to each device (prompts unless -y).
       → None
       Params: ids: list of int.
+  mobile_device_renew_mdm(ids, tenant?, surface?, auth?)
+      Does: Queue MDM profile renewal (enrollment profile and device identity certificate).
+      → value: list of str (UDIDs Jamf did not queue; empty when all were queued). None if the confirm is declined.
+      Params: ids: list of int.
+      Notes: GET /api/v2/mobile-devices/{id} per id for the UDID, then one POST /api/v1/mdm/renew-profile.
+        Prompts unless -y.
   mobile_device_lock(ids, message?, phone?, pin?, tenant?, surface?, auth?)
       Does: Send DEVICE_LOCK (prompts unless -y).
       → None
@@ -51,18 +57,20 @@ Subcommands:
   get <mobile-device-id> [--detail]    Fetch one device (JSON; --detail = full inventory)
   update-inventory <mobile-device-id> [<mobile-device-id>...]  Queue inventory refresh
   restart <mobile-device-id> [<mobile-device-id>...]           Restart device(s)
+  renew-mdm <mobile-device-id> [<mobile-device-id>...]        Renew the MDM profile (one POST for the set)
   lock <mobile-device-id> [...] [--message=] [--phone=] [--pin=]   Lock device screen(s)
   erase <mobile-device-id> [...] [--pin=] [--obliteration=] [--preserve-data-plan] [--disallow-proximity-setup]  Wipe device(s)
 
 Notes:
   Jamf Pro mobile-device inventory (not Platform 'buddy device', not 'buddy computer').
   --filter is a client-side substring over id/name/serial/udid/username/model/type.
-  restart/lock/erase prompt for confirmation unless -y; erase requires typing "erase".
+  restart/lock/erase/renew-mdm prompt for confirmation unless -y; erase requires typing "erase".
 
 Examples:
   buddy mobile-device list --filter=iPad
   buddy mobile-device get 42 --detail
   buddy mobile-device update-inventory 42 43
   buddy -y mobile-device restart 42
+  buddy -y mobile-device renew-mdm 42
   buddy mobile-device erase 42 --obliteration=DoNotObliterate
 `
